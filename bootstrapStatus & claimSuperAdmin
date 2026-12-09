@@ -1,0 +1,259 @@
+import type { NextFunction, Request, Response } from 'express';
+import { authService, type AuthService } from '../services/auth.service';
+import {
+  superAdminClaimService,
+  type SuperAdminClaimService,
+} from '../services/superAdminClaim.service';
+import type { AuthenticatedRequest } from '../types/api.types';
+import { AppError } from '../utils/appError';
+import {
+  artistRegisterSchema,
+  claimSuperAdminSchema,
+  listenerRegisterSchema,
+  loginSchema,
+  unifiedRegisterSchema,
+} from '../validators/auth.validator';
+
+export class AuthController {
+  constructor(
+    private readonly service: AuthService = authService,
+    private readonly claimService: SuperAdminClaimService = superAdminClaimService
+  ) {}
+
+  bootstrapStatus = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const data = await this.claimService.getBootstrapStatus();
+      res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  claimSuperAdmin = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw AppError.unauthorized(
+          'You must be signed in before claiming Super Admin ownership.',
+          'UNAUTHENTICATED_CLAIM_ATTEMPT'
+        );
+      }
+
+      const parsed = claimSuperAdminSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw AppError.badRequest(
+          'Invalid Super Admin claim request.',
+          'VALIDATION_ERROR',
+          parsed.error.issues.map((i) => ({
+            field: i.path.join('.') || 'body',
+            message: i.message,
+          }))
+        );
+      }
+
+      const data = await this.claimService.claimOwnership({
+        authenticatedProfile: req.auth.profile,
+        password: parsed.data.password,
+        claimSecret: parsed.data.claimSecret,
+        ipAddress: req.ip ?? null,
+      });
+
+      res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  registerUnified = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const parsed = unifiedRegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw AppError.badRequest(
+          'Invalid registration payload.',
+          'VALIDATION_ERROR',
+          parsed.error.issues.map((i) => ({
+            field: i.path.join('.') || 'body',
+            message: i.message,
+          }))
+        );
+      }
+
+      const payload = parsed.data;
+      const resolvedAccountType =
+        payload.accountType ?? (payload.role === 'ARTIST' ? 'SOLO_ARTIST' : 'LISTENER');
+
+      if (resolvedAccountType === 'LISTENER') {
+        const data = await this.service.registerListener({
+          displayName: payload.displayName!,
+          email: payload.email,
+          password: payload.password,
+          acceptedTerms: payload.acceptedTerms,
+          ipAddress: req.ip ?? null,
+        });
+
+        res.status(201).json({
+          success: true,
+          data,
+        });
+        return;
+      }
+
+      const data = await this.service.registerArtist({
+        artistDisplayName: (payload.artistDisplayName ?? payload.displayName)!,
+        email: payload.email,
+        password: payload.password,
+        accountType: resolvedAccountType,
+        bio: payload.bio,
+        genres: payload.genres,
+        location: payload.location,
+        acceptedTerms: payload.acceptedTerms,
+        ipAddress: req.ip ?? null,
+      });
+
+      res.status(201).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  registerListener = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const parsed = listenerRegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw AppError.badRequest(
+          'Invalid listener registration payload.',
+          'VALIDATION_ERROR',
+          parsed.error.issues.map((i) => ({
+            field: i.path.join('.') || 'body',
+            message: i.message,
+          }))
+        );
+      }
+
+      const data = await this.service.registerListener({
+        displayName: parsed.data.displayName,
+        email: parsed.data.email,
+        password: parsed.data.password,
+        acceptedTerms: parsed.data.acceptedTerms,
+        ipAddress: req.ip ?? null,
+      });
+
+      res.status(201).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  registerArtist = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const parsed = artistRegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw AppError.badRequest(
+          'Invalid artist registration payload.',
+          'VALIDATION_ERROR',
+          parsed.error.issues.map((i) => ({
+            field: i.path.join('.') || 'body',
+            message: i.message,
+          }))
+        );
+      }
+
+      const data = await this.service.registerArtist({
+        artistDisplayName: (parsed.data.artistDisplayName ?? parsed.data.displayName)!,
+        email: parsed.data.email,
+        password: parsed.data.password,
+        accountType: parsed.data.accountType,
+        bio: parsed.data.bio,
+        genres: parsed.data.genres,
+        location: parsed.data.location,
+        acceptedTerms: parsed.data.acceptedTerms,
+        ipAddress: req.ip ?? null,
+      });
+
+      res.status(201).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  me = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw AppError.unauthorized();
+      }
+
+      const data = await this.service.getCurrentSessionProfile(req.auth.profile);
+      res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw AppError.badRequest(
+          'Invalid login payload.',
+          'VALIDATION_ERROR',
+          parsed.error.issues.map((i) => ({
+            field: i.path.join('.') || 'body',
+            message: i.message,
+          }))
+        );
+      }
+
+      const data = await this.service.loginWithPassword({
+        email: parsed.data.email,
+        password: parsed.data.password,
+        ipAddress: req.ip ?? null,
+      });
+
+      res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  logout = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.auth) {
+        throw AppError.unauthorized();
+      }
+
+      const data = await this.service.logout(req.auth.userId, req.ip ?? null);
+      res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+export const authController = new AuthController();
