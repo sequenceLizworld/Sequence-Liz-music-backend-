@@ -1,0 +1,10 @@
+{
+  "success": false,
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Human-readable explanation",
+    "details": [
+      { "field": "email", "message": "Please provide a valid email address." }
+    ]
+  }
+}
