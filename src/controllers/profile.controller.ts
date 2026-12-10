@@ -3,6 +3,8 @@ import { profileService, type ProfileService } from '../services/profile.service
 import type { AuthenticatedRequest } from '../types/api.types';
 import { AppError } from '../utils/appError';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export class ProfileController {
   constructor(private readonly service: ProfileService = profileService) {}
 
@@ -74,8 +76,8 @@ export class ProfileController {
   getPublicById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = String(req.params.userId ?? '').trim();
-      if (!userId) {
-        throw AppError.badRequest('User ID parameter is required.', 'INVALID_USER_ID');
+      if (!UUID_REGEX.test(userId)) {
+        throw AppError.badRequest('User ID parameter must be a valid UUID.', 'INVALID_USER_ID');
       }
 
       const data = await this.service.getPublicProfile(userId);
